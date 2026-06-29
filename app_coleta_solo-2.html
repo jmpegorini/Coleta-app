@@ -1,0 +1,718 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#1b3a2b">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Coleta de Solo">
+<title>Coleta de Solo — Campo</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css"/>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pako/2.1.0/pako.min.js"></script>
+<script>window.Pako=window.pako;</script>
+<style>
+  :root{
+    --terra:#7a4a2b; --terra-claro:#a9683d;
+    --campo:#2c6e49; --campo-esc:#1b3a2b; --campo-claro:#a8d5b5;
+    --areia:#f3ede3; --areia2:#e8dfcf;
+    --tinta:#23201b; --tinta2:#6b6357;
+    --alerta:#b8002e; --ok:#2c6e49; --sol:#d9a334;
+    --raio:14px;
+    --sombra:0 2px 12px rgba(35,32,27,.12);
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;height:100%;overscroll-behavior:none}
+  body{
+    font-family:'Segoe UI',system-ui,-apple-system,sans-serif;
+    background:var(--areia);color:var(--tinta);
+    display:flex;flex-direction:column;height:100dvh;
+  }
+  /* ---------- Topo ---------- */
+  header{
+    background:var(--campo-esc);color:var(--areia);
+    padding:calc(env(safe-area-inset-top) + 10px) 16px 10px;
+    display:flex;align-items:center;gap:10px;flex-shrink:0;
+  }
+  header .marca{font-weight:700;font-size:1.05rem;letter-spacing:.3px;flex:1;display:flex;flex-direction:column;line-height:1.1}
+  header .marca small{font-weight:400;font-size:.72rem;color:var(--campo-claro);letter-spacing:.5px}
+  .net{font-size:.66rem;padding:3px 8px;border-radius:20px;font-weight:600;letter-spacing:.4px}
+  .net.on{background:var(--campo);color:#fff}
+  .net.off{background:var(--terra);color:#fff}
+  /* ---------- Conteúdo ---------- */
+  main{flex:1;position:relative;overflow:hidden}
+  .tela{position:absolute;inset:0;display:none;flex-direction:column;overflow-y:auto;-webkit-overflow-scrolling:touch}
+  .tela.ativa{display:flex}
+  #map{position:absolute;inset:0}
+  /* ---------- Onboarding / importar ---------- */
+  .pad{padding:20px 18px}
+  .card{background:#fff;border-radius:var(--raio);box-shadow:var(--sombra);padding:18px;margin-bottom:14px}
+  .card h2{margin:0 0 4px;font-size:1.05rem;color:var(--campo-esc)}
+  .card p.sub{margin:0 0 14px;font-size:.85rem;color:var(--tinta2);line-height:1.45}
+  textarea{width:100%;min-height:120px;border:1.5px solid var(--areia2);border-radius:10px;padding:12px;font-family:ui-monospace,monospace;font-size:.78rem;resize:vertical;background:var(--areia)}
+  textarea:focus{outline:none;border-color:var(--campo)}
+  .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;border:none;border-radius:11px;padding:14px 18px;font-size:.95rem;font-weight:600;cursor:pointer;width:100%;transition:transform .08s}
+  .btn:active{transform:scale(.98)}
+  .btn-primario{background:var(--campo);color:#fff}
+  .btn-terra{background:var(--terra);color:#fff}
+  .btn-ghost{background:var(--areia2);color:var(--tinta)}
+  .btn-perigo{background:#fff;color:var(--alerta);border:1.5px solid var(--alerta)}
+  .ou{text-align:center;color:var(--tinta2);font-size:.8rem;margin:12px 0;position:relative}
+  .ou::before,.ou::after{content:"";position:absolute;top:50%;width:38%;height:1px;background:var(--areia2)}
+  .ou::before{left:0}.ou::after{right:0}
+  input[type=file]{display:none}
+  /* ---------- Barra de progresso fazenda ---------- */
+  .resumo-faz{background:linear-gradient(135deg,var(--campo-esc),var(--campo));color:#fff;border-radius:var(--raio);padding:16px 18px;margin-bottom:14px}
+  .resumo-faz .nome{font-size:1.2rem;font-weight:700;margin-bottom:2px}
+  .resumo-faz .meta{font-size:.78rem;color:var(--campo-claro);margin-bottom:12px}
+  .barra{height:9px;background:rgba(255,255,255,.22);border-radius:6px;overflow:hidden}
+  .barra > i{display:block;height:100%;background:var(--sol);border-radius:6px;transition:width .4s}
+  .resumo-faz .nums{display:flex;justify-content:space-between;margin-top:8px;font-size:.8rem}
+  /* ---------- Lista de talhões / pontos ---------- */
+  .grupo-talhao{background:#fff;border-radius:var(--raio);box-shadow:var(--sombra);margin-bottom:12px;overflow:hidden}
+  .talhao-cab{display:flex;align-items:center;gap:10px;padding:13px 16px;cursor:pointer;user-select:none}
+  .talhao-cab .tnome{font-weight:700;color:var(--campo-esc);flex:1}
+  .talhao-cab .tprog{font-size:.78rem;color:var(--tinta2)}
+  .talhao-cab .seta{transition:transform .2s;color:var(--tinta2)}
+  .grupo-talhao.aberto .seta{transform:rotate(90deg)}
+  .pontos-lista{display:none;border-top:1px solid var(--areia)}
+  .grupo-talhao.aberto .pontos-lista{display:block}
+  .ponto-item{display:flex;align-items:center;gap:12px;padding:12px 16px;border-bottom:1px solid var(--areia);cursor:pointer}
+  .ponto-item:last-child{border-bottom:none}
+  .pstatus{width:11px;height:11px;border-radius:50%;flex-shrink:0;background:var(--areia2)}
+  .pstatus.feito{background:var(--ok)}
+  .pstatus.ativo{background:var(--sol);box-shadow:0 0 0 4px rgba(217,163,52,.25)}
+  .ponto-item .pid{font-weight:600;flex:1}
+  .ponto-item .pdist{font-size:.74rem;color:var(--tinta2);font-variant-numeric:tabular-nums}
+  /* ---------- Painel ponto ativo (overlay no mapa) ---------- */
+  .painel{position:absolute;left:10px;right:10px;bottom:calc(env(safe-area-inset-bottom) + 78px);background:#fff;border-radius:var(--raio);box-shadow:0 6px 24px rgba(0,0,0,.25);padding:14px 16px;z-index:600;display:none}
+  .painel.ativo{display:block}
+  .painel .ph{display:flex;align-items:center;gap:10px;margin-bottom:8px}
+  .painel .ph .id{font-weight:700;font-size:1.1rem;color:var(--campo-esc);flex:1}
+  .painel .ph .fechar{background:none;border:none;font-size:1.4rem;color:var(--tinta2);cursor:pointer;padding:0 4px}
+  .nav-info{display:flex;gap:14px;margin-bottom:10px}
+  .nav-info .bloco{flex:1;background:var(--areia);border-radius:10px;padding:8px 10px;text-align:center}
+  .nav-info .bloco .v{font-size:1.3rem;font-weight:700;color:var(--terra);font-variant-numeric:tabular-nums;line-height:1.1}
+  .nav-info .bloco .l{font-size:.66rem;color:var(--tinta2);text-transform:uppercase;letter-spacing:.5px}
+  .seta-bussola{font-size:3.4rem;text-align:center;transition:transform .25s ease-out;color:var(--terra);line-height:1;margin:6px 0;will-change:transform}
+  .nav-apps{display:flex;gap:8px;margin:8px 0}
+  .nav-apps .nav-link{flex:1;text-align:center;text-decoration:none;font-size:.85rem;padding:9px 6px}
+  .btn-bloq{background:#cfc8bf;color:#fff;cursor:not-allowed}
+  .aviso-raio{font-size:.8rem;color:var(--tinta2);background:var(--areia);border-radius:10px;padding:8px 10px;margin:8px 0;text-align:center}
+  .eu-pulse{animation:euPulse 1.6s ease-out infinite}
+  @keyframes euPulse{0%{filter:drop-shadow(0 0 0 rgba(30,111,255,.6))}70%{filter:drop-shadow(0 0 10px rgba(30,111,255,0))}100%{filter:drop-shadow(0 0 0 rgba(30,111,255,0))}}
+  .cron{text-align:center;font-variant-numeric:tabular-nums;font-size:.82rem;color:var(--tinta2);margin-bottom:8px}
+  .cron b{color:var(--terra)}
+  /* camadas/profundidades */
+  .camadas{margin:8px 0}
+  .camadas .ctit{font-size:.74rem;color:var(--tinta2);text-transform:uppercase;letter-spacing:.5px;margin-bottom:6px}
+  .camada{display:flex;align-items:center;gap:8px;margin-bottom:6px}
+  .camada input{flex:1;border:1.5px solid var(--areia2);border-radius:8px;padding:8px 10px;font-size:.85rem;background:var(--areia)}
+  .camada input:focus{outline:none;border-color:var(--campo)}
+  .camada .rm{background:none;border:none;color:var(--alerta);font-size:1.1rem;cursor:pointer;padding:4px}
+  .add-camada{background:none;border:1.5px dashed var(--campo);color:var(--campo);border-radius:8px;padding:7px;font-size:.82rem;width:100%;cursor:pointer;font-weight:600}
+  .chips{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0 10px}
+  .chip{font-size:.72rem;padding:5px 9px;border-radius:14px;background:var(--areia2);cursor:pointer;border:none;color:var(--tinta)}
+  .chip:active{background:var(--campo-claro)}
+  /* ---------- Nav inferior ---------- */
+  nav.barra-nav{display:flex;flex-shrink:0;background:#fff;border-top:1px solid var(--areia2);padding-bottom:env(safe-area-inset-bottom)}
+  nav.barra-nav button{flex:1;background:none;border:none;padding:9px 4px 7px;display:flex;flex-direction:column;align-items:center;gap:2px;cursor:pointer;color:var(--tinta2);font-size:.66rem;font-weight:600}
+  nav.barra-nav button.ativo{color:var(--campo)}
+  nav.barra-nav button .ic{font-size:1.25rem;line-height:1}
+  /* toast */
+  .toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom) + 90px);background:var(--tinta);color:#fff;padding:11px 18px;border-radius:24px;font-size:.85rem;z-index:2000;opacity:0;transition:opacity .25s,transform .25s;pointer-events:none}
+  .toast.show{opacity:1;transform:translateX(-50%) translateY(-4px)}
+  /* leaflet ajustes */
+  .lm-ponto{border-radius:50%;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.4)}
+  .leaflet-control-attribution{font-size:9px}
+  .vazio{text-align:center;color:var(--tinta2);padding:40px 20px;font-size:.9rem}
+  .vazio .em{font-size:2.4rem;margin-bottom:8px}
+  .stat-linha{display:flex;justify-content:space-between;padding:9px 0;border-bottom:1px solid var(--areia);font-size:.9rem}
+  .stat-linha:last-child{border:none}
+  .stat-linha b{color:var(--campo-esc)}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="marca">Coleta de Solo<small id="hdr-faz">— sem dados carregados</small></div>
+  <span class="net off" id="net">offline</span>
+</header>
+
+<main>
+  <!-- TELA: IMPORTAR -->
+  <section class="tela ativa" id="tela-importar">
+    <div class="pad">
+      <div class="resumo-faz" style="background:linear-gradient(135deg,var(--terra),var(--terra-claro))">
+        <div class="nome">Carregar pontos</div>
+        <div class="meta" style="color:#f3e2d2">Cole o código gerado no Claude ou importe um arquivo. Os pontos ficam salvos no aparelho e funcionam offline.</div>
+      </div>
+      <div id="aviso-gps" style="display:none;background:#fff3e0;border:1px solid #e8a13a;color:#8a5a12;border-radius:12px;padding:12px 14px;margin-bottom:12px;font-size:.85rem;line-height:1.4"></div>
+      <div class="card">
+        <h2>Colar código</h2>
+        <p class="sub">Cole aqui o código de pontos da fazenda.</p>
+        <textarea id="entrada-codigo" placeholder="eNqN... (código compactado)"></textarea>
+        <div style="height:10px"></div>
+        <button class="btn btn-primario" onclick="App.importarCodigo()">Carregar pontos</button>
+        <div class="ou">ou</div>
+        <label class="btn btn-ghost" for="arq">Importar arquivo (.json / .geojson / .txt)</label>
+        <input type="file" id="arq" accept=".json,.geojson,.txt" onchange="App.importarArquivo(event)">
+      </div>
+      <div class="card" id="card-atual" style="display:none">
+        <h2>Dados já carregados</h2>
+        <p class="sub" id="atual-desc"></p>
+        <button class="btn btn-perigo" onclick="App.limparTudo()">Apagar e recomeçar</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- TELA: MAPA -->
+  <section class="tela" id="tela-mapa">
+    <div id="map"></div>
+    <button class="btn btn-primario" id="btn-centralizar" style="position:absolute;right:10px;bottom:calc(env(safe-area-inset-bottom) + 90px);width:auto;padding:11px 14px;z-index:550;box-shadow:0 3px 10px rgba(0,0,0,.3)">📍</button>
+    <div class="painel" id="painel-ponto"></div>
+  </section>
+
+  <!-- TELA: LISTA -->
+  <section class="tela" id="tela-lista">
+    <div class="pad" id="lista-conteudo"></div>
+  </section>
+
+  <!-- TELA: PROGRESSO -->
+  <section class="tela" id="tela-prog">
+    <div class="pad" id="prog-conteudo"></div>
+  </section>
+</main>
+
+<nav class="barra-nav">
+  <button data-tela="tela-importar" onclick="App.irPara('tela-importar',this)"><span class="ic">⬇️</span>Dados</button>
+  <button data-tela="tela-mapa" class="ativo" onclick="App.irPara('tela-mapa',this)"><span class="ic">🗺️</span>Mapa</button>
+  <button data-tela="tela-lista" onclick="App.irPara('tela-lista',this)"><span class="ic">📋</span>Pontos</button>
+  <button data-tela="tela-prog" onclick="App.irPara('tela-prog',this)"><span class="ic">📊</span>Progresso</button>
+</nav>
+
+<div class="toast" id="toast"></div>
+
+<script>
+/* =========================================================
+   App de Coleta de Solo — PWA offline-first
+   Persistência: IndexedDB | Mapa: Leaflet | GPS: Geolocation
+   ========================================================= */
+const App = (() => {
+  let dados = null;           // {fazenda, gerado, pontos:[...]}
+  let registros = {};         // id -> {camadas:[], feito, tempo_s, entrou_em, saiu_em}
+  let trajeto = [];           // [{lat,lon,t}]
+  let map, camadaPontos, marcadorEu, cercaPrecisao, linhaGuia, linhaTrajeto, marcadores={};
+  const RAIO_COLETA = 20;     // metros: dentro disso o ponto abre/permite concluir
+  let pos = null;             // última posição GPS
+  let pontoAtivo = null;      // id do ponto sendo coletado
+  let pontoAlvo = null;       // id do ponto-destino (mostra direção/linha)
+  let tickTimer = null, watchId = null;
+  const CAMADAS_PADRAO = ["0-20 cm","20-40 cm"];
+
+  /* ---------- IndexedDB minimalista ---------- */
+  const DB = {
+    db:null,
+    abrir(){return new Promise((res)=>{
+      const r = indexedDB.open('coletaSolo',1);
+      r.onupgradeneeded = e=>{
+        const d=e.target.result;
+        if(!d.objectStoreNames.contains('kv')) d.createObjectStore('kv');
+      };
+      r.onsuccess = e=>{this.db=e.target.result;res();};
+      r.onerror = ()=>res();
+    });},
+    set(k,v){return new Promise(res=>{
+      if(!this.db)return res();
+      const t=this.db.transaction('kv','readwrite');
+      t.objectStore('kv').put(v,k); t.oncomplete=()=>res();
+    });},
+    get(k){return new Promise(res=>{
+      if(!this.db)return res(null);
+      const t=this.db.transaction('kv','readonly');
+      const rq=t.objectStore('kv').get(k);
+      rq.onsuccess=()=>res(rq.result??null); rq.onerror=()=>res(null);
+    });}
+  };
+
+  /* ---------- util ---------- */
+  const $=s=>document.querySelector(s);
+  function toast(msg){const t=$('#toast');t.textContent=msg;t.classList.add('show');clearTimeout(t._tt);t._tt=setTimeout(()=>t.classList.remove('show'),2200);}
+  function corTalhao(nome){let h=0;for(const c of nome)h=c.charCodeAt(0)+((h<<5)-h);return `hsl(${Math.abs(h)%360} 55% 42%)`;}
+  function hav(a,b){ // distância em metros
+    const R=6371000,t=Math.PI/180;
+    const dLat=(b.lat-a.lat)*t,dLon=(b.lon-a.lon)*t;
+    const la1=a.lat*t,la2=b.lat*t;
+    const x=Math.sin(dLat/2)**2+Math.cos(la1)*Math.cos(la2)*Math.sin(dLon/2)**2;
+    return 2*R*Math.asin(Math.sqrt(x));
+  }
+  function rumo(a,b){
+    const t=Math.PI/180;
+    const y=Math.sin((b.lon-a.lon)*t)*Math.cos(b.lat*t);
+    const x=Math.cos(a.lat*t)*Math.sin(b.lat*t)-Math.sin(a.lat*t)*Math.cos(b.lat*t)*Math.cos((b.lon-a.lon)*t);
+    return (Math.atan2(y,x)*180/Math.PI+360)%360;
+  }
+  function fmtTempo(s){s=Math.max(0,Math.round(s));const m=Math.floor(s/60);return m+"m "+String(s%60).padStart(2,'0')+"s";}
+
+  /* ---------- persistência de estado ---------- */
+  async function salvar(){
+    await DB.set('dados',dados);
+    await DB.set('registros',registros);
+    await DB.set('trajeto',trajeto);
+  }
+  async function carregar(){
+    dados=await DB.get('dados');
+    registros=await DB.get('registros')||{};
+    trajeto=await DB.get('trajeto')||[];
+  }
+
+  /* ---------- importação ---------- */
+  function decodificar(txt){
+    txt=txt.trim();
+    // tenta: código compactado (base64+zlib) -> JSON direto -> geojson
+    // 1) JSON cru
+    try{const j=JSON.parse(txt);return normalizar(j);}catch(e){}
+    // 2) base64+deflate
+    try{
+      const bin=atob(txt);
+      const bytes=new Uint8Array(bin.length);
+      for(let i=0;i<bin.length;i++)bytes[i]=bin.charCodeAt(i);
+      const inflated=Pako.inflate(bytes);          // Uint8Array
+      const json=new TextDecoder('utf-8').decode(inflated); // UTF-8 correto (acentos)
+      return normalizar(JSON.parse(json));
+    }catch(e){}
+    return null;
+  }
+  function normalizar(j){
+    // formato nativo
+    if(j.pontos&&Array.isArray(j.pontos)){
+      return {fazenda:j.fazenda||'Fazenda',gerado:j.gerado||'',pontos:j.pontos.map(p=>({
+        id:p.id,talhao:p.talhao||'—',ponto:p.ponto||0,lat:+p.lat,lon:+p.lon
+      }))};
+    }
+    // GeoJSON
+    if(j.type==='FeatureCollection'){
+      return {fazenda:(j.features[0]?.properties?.fazenda)||'Fazenda',gerado:'',
+        pontos:j.features.filter(f=>f.geometry?.type==='Point').map(f=>({
+          id:f.properties.id||f.properties.ID,
+          talhao:f.properties.talhao||f.properties.TALHAO||'—',
+          ponto:f.properties.ponto||0,
+          lon:f.geometry.coordinates[0],lat:f.geometry.coordinates[1]
+        }))};
+    }
+    return null;
+  }
+  async function aplicar(novo){
+    if(!novo||!novo.pontos.length){toast('Código inválido ou vazio');return;}
+    dados=novo;
+    // preserva registros de ids ainda existentes
+    const ids=new Set(novo.pontos.map(p=>p.id));
+    for(const k of Object.keys(registros))if(!ids.has(k))delete registros[k];
+    await salvar();
+    toast(novo.pontos.length+' pontos carregados ✓');
+    montarTudo();
+    irPara('tela-mapa',document.querySelector('[data-tela=tela-mapa]'));
+  }
+  function importarCodigo(){const v=$('#entrada-codigo').value;if(!v.trim()){toast('Cole o código primeiro');return;}aplicar(decodificar(v));}
+  function importarArquivo(ev){
+    const f=ev.target.files[0];if(!f)return;
+    const r=new FileReader();
+    r.onload=()=>aplicar(decodificar(r.result));
+    r.readAsText(f);
+  }
+  async function limparTudo(){
+    if(!confirm('Apagar todos os dados e coletas deste aparelho?'))return;
+    dados=null;registros={};trajeto=[];
+    await salvar();
+    location.reload();
+  }
+
+  /* ---------- montagem das telas ---------- */
+  function reg(id){
+    if(!registros[id])registros[id]={camadas:CAMADAS_PADRAO.map(c=>({prof:c})),feito:false,tempo_s:0,entrou_em:null};
+    return registros[id];
+  }
+  function montarTudo(){
+    if(!dados)return;
+    $('#hdr-faz').textContent='— '+dados.fazenda;
+    $('#card-atual').style.display='block';
+    const feitos=dados.pontos.filter(p=>registros[p.id]?.feito).length;
+    $('#atual-desc').textContent=`${dados.fazenda} • ${dados.pontos.length} pontos • ${feitos} coletados`;
+    montarMapa();montarLista();montarProgresso();
+  }
+
+  /* ----- MAPA ----- */
+  function montarMapa(){
+    if(!map){
+      map=L.map('map',{zoomControl:true,attributionControl:true}).setView([dados.pontos[0].lat,dados.pontos[0].lon],14);
+      const sat=L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{maxZoom:19,maxNativeZoom:18,attribution:'Esri, Maxar, Earthstar Geographics'});
+      const rotulos=L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}',{maxZoom:19,maxNativeZoom:18,opacity:.9});
+      const satComRotulos=L.layerGroup([sat,rotulos]).addTo(map);
+      const ruas=L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'});
+      L.control.layers({'Satélite (rótulos)':satComRotulos,'Satélite puro':sat,'Mapa de ruas':ruas},null,{position:'topright',collapsed:true}).addTo(map);
+      linhaTrajeto=L.polyline(trajeto.map(t=>[t.lat,t.lon]),{color:'#b8002e',weight:3,opacity:.7,dashArray:'4 4'}).addTo(map);
+    }
+    if(camadaPontos)camadaPontos.remove();
+    camadaPontos=L.layerGroup().addTo(map);marcadores={};
+    const bounds=[];
+    dados.pontos.forEach(p=>{
+      const feito=registros[p.id]?.feito;
+      const cor=feito?'#2c6e49':corTalhao(p.talhao);
+      const m=L.circleMarker([p.lat,p.lon],{radius:7,fillColor:cor,color:'#fff',weight:2,fillOpacity:1,className:'lm-ponto'});
+      m.on('click',()=>selecionarAlvo(p.id));
+      m.addTo(camadaPontos);marcadores[p.id]=m;bounds.push([p.lat,p.lon]);
+    });
+    if(bounds.length)map.fitBounds(bounds,{padding:[40,40]});
+  }
+  // selecionar um ponto como destino: traça direção; abre coleta só se já estiver perto
+  function selecionarAlvo(id){
+    iniciarBussola();
+    pontoAlvo=id;
+    const p=dados.pontos.find(x=>x.id===id);
+    map.panTo([p.lat,p.lon]);
+    atualizarGuia();
+    const d=pos?hav(pos,p):null;
+    if(d!==null&&d<=RAIO_COLETA){abrirPonto(id);}
+    else{pontoAtivo=null;desenharPainelNav(p);$('#painel-ponto').classList.add('ativo');}
+  }
+  function abrirPonto(id){
+    pontoAlvo=id;pontoAtivo=id;
+    const p=dados.pontos.find(x=>x.id===id);const r=reg(id);
+    if(!r.entrou_em&&!r.feito){r.entrou_em=Date.now();iniciarCron();}
+    desenharPainel(p,r);
+    map.panTo([p.lat,p.lon]);
+    $('#painel-ponto').classList.add('ativo');
+  }
+  function fecharPonto(){
+    if(pontoAtivo){const r=registros[pontoAtivo];if(r&&r.entrou_em&&!r.feito){r.tempo_s+=(Date.now()-r.entrou_em)/1000;r.entrou_em=null;}}
+    pontoAtivo=null;pontoAlvo=null;pararCron();salvar();atualizarGuia();
+    $('#painel-ponto').classList.remove('ativo');
+  }
+  // painel mostrado enquanto você ainda está LONGE do ponto (apenas navegação)
+  function desenharPainelNav(p){
+    const d=pos?hav(p,pos):null;
+    const b=pos?rumo(pos,p):0;
+    $('#painel-ponto').innerHTML=`
+      <div class="ph"><span class="id">${p.id}</span>
+        <span style="font-size:.78rem;color:var(--tinta2)">${p.talhao}</span>
+        <button class="fechar" onclick="App.fecharPonto()">×</button></div>
+      <div class="seta-bussola" style="transform:rotate(${d!==null?b:0}deg)">${d!==null?'↑':'•'}</div>
+      <div class="nav-info">
+        <div class="bloco"><div class="v">${d!==null?Math.round(d):'--'}</div><div class="l">metros</div></div>
+        <div class="bloco"><div class="v">${d!==null?Math.round(b)+'°':'--'}</div><div class="l">direção</div></div>
+      </div>
+      <div class="aviso-raio">${d!==null?`Siga a seta até ficar a até <b>${RAIO_COLETA} m</b> — a coleta abre sozinha.`:'Aguardando GPS…'}</div>`;
+    atualizarSeta();
+  }
+  function desenharPainel(p,r){
+    const d=pos?hav(pos,p):null;
+    const b=pos?rumo(pos,p):0;
+    const chips=[["0-20 cm"],["0-20 cm","20-40 cm"],["0-10 cm","10-20 cm"],["0-20","20-40","40-60 cm"]];
+    $('#painel-ponto').innerHTML=`
+      <div class="ph"><span class="id">${p.id}</span>
+        <span style="font-size:.78rem;color:var(--tinta2)">${p.talhao}</span>
+        <button class="fechar" onclick="App.fecharPonto()">×</button></div>
+      <div class="seta-bussola" style="transform:rotate(${d?b:0}deg)">${d?'↑':'•'}</div>
+      <div class="nav-info">
+        <div class="bloco"><div class="v">${d!==null?Math.round(d):'--'}</div><div class="l">metros</div></div>
+        <div class="bloco"><div class="v">${d!==null?(d<8?'✓':Math.round(b)+'°'):'--'}</div><div class="l">${d!==null&&d<8?'no ponto':'direção'}</div></div>
+      </div>
+      <div class="cron">Tempo no ponto: <b id="cron-v">${fmtTempo(tempoAtual(r))}</b></div>
+      <div class="aviso-raio">${d===null?'Aguardando GPS…':(d<=RAIO_COLETA?`<span style="color:#2c6e49;font-weight:700">✓ Dentro do raio de ${RAIO_COLETA} m — pode coletar.</span>`:`Você está a <b>${Math.round(d)} m</b>. Aproxime-se até ${RAIO_COLETA} m para concluir.`)}</div>
+      <div class="camadas">
+        <div class="ctit">Profundidades</div>
+        <div id="lista-camadas"></div>
+        <button class="add-camada" onclick="App.addCamada()">+ adicionar camada</button>
+        <div class="chips">${chips.map(c=>`<button class="chip" onclick='App.preset(${JSON.stringify(c)})'>${c.join(" + ")}</button>`).join('')}</div>
+      </div>
+      <button class="btn ${r.feito?'btn-ghost':(d!==null&&d<=RAIO_COLETA?'btn-terra':'btn-bloq')}" ${(!r.feito&&!(d!==null&&d<=RAIO_COLETA))?'disabled':''} onclick="App.concluirPonto()">
+        ${r.feito?'✓ Coletado — editar':(d!==null&&d<=RAIO_COLETA?'Concluir coleta deste ponto':`Aproxime-se (${d!==null?Math.round(d):'--'} m)`)}</button>`;
+    renderCamadas();
+    atualizarSeta();
+  }
+  function renderCamadas(){
+    const r=registros[pontoAtivo];const wrap=$('#lista-camadas');if(!wrap)return;
+    wrap.innerHTML=r.camadas.map((c,i)=>`
+      <div class="camada">
+        <input value="${c.prof||''}" placeholder="ex: 0-20 cm" oninput="App.editCamada(${i},this.value)">
+        <button class="rm" onclick="App.rmCamada(${i})">🗑</button>
+      </div>`).join('')||'<div style="font-size:.8rem;color:var(--tinta2)">Sem camadas — adicione abaixo.</div>';
+  }
+  function addCamada(){registros[pontoAtivo].camadas.push({prof:''});renderCamadas();salvar();}
+  function rmCamada(i){registros[pontoAtivo].camadas.splice(i,1);renderCamadas();salvar();}
+  function editCamada(i,v){registros[pontoAtivo].camadas[i].prof=v;salvar();}
+  function preset(arr){registros[pontoAtivo].camadas=arr.map(p=>({prof:p}));renderCamadas();salvar();toast('Profundidades definidas');}
+  function concluirPonto(){
+    const r=registros[pontoAtivo];
+    const p=dados.pontos.find(x=>x.id===pontoAtivo);
+    const d=pos?hav(pos,p):null;
+    if(!r.feito){
+      if(d===null){toast('Sem GPS — não dá para confirmar o ponto');return;}
+      if(d>RAIO_COLETA){toast(`Você está a ${Math.round(d)} m. Aproxime-se até ${RAIO_COLETA} m`);return;}
+    }
+    r.camadas=r.camadas.filter(c=>c.prof&&c.prof.trim());
+    if(!r.camadas.length){toast('Defina ao menos uma profundidade');return;}
+    if(r.entrou_em){r.tempo_s+=(Date.now()-r.entrou_em)/1000;r.entrou_em=null;}
+    r.feito=true;r.saiu_em=Date.now();
+    if(pos)r.coord_real={lat:pos.lat,lon:pos.lon};
+    pararCron();salvar();
+    if(marcadores[pontoAtivo])marcadores[pontoAtivo].setStyle({fillColor:'#2c6e49'});
+    toast(pontoAtivo+' concluído ✓');
+    const id=pontoAtivo;fecharPonto();
+    montarLista();montarProgresso();
+    $('#atual-desc').textContent=`${dados.fazenda} • ${dados.pontos.length} pontos • ${dados.pontos.filter(p=>registros[p.id]?.feito).length} coletados`;
+  }
+  function tempoAtual(r){return r.tempo_s+(r.entrou_em?(Date.now()-r.entrou_em)/1000:0);}
+  function iniciarCron(){pararCron();tickTimer=setInterval(()=>{const v=$('#cron-v');if(v&&pontoAtivo)v.textContent=fmtTempo(tempoAtual(registros[pontoAtivo]));},1000);}
+  function pararCron(){if(tickTimer)clearInterval(tickTimer);tickTimer=null;}
+
+  /* ----- LISTA ----- */
+  function montarLista(){
+    if(!dados){$('#lista-conteudo').innerHTML=vazio('Nenhum ponto carregado','Vá em Dados e cole o código.');return;}
+    const porTalhao={};
+    dados.pontos.forEach(p=>{(porTalhao[p.talhao]=porTalhao[p.talhao]||[]).push(p);});
+    let html='';
+    Object.keys(porTalhao).sort().forEach(t=>{
+      const ps=porTalhao[t];const feitos=ps.filter(p=>registros[p.id]?.feito).length;
+      html+=`<div class="grupo-talhao" id="g-${cssId(t)}">
+        <div class="talhao-cab" onclick="App.toggleTalhao('${cssId(t)}')">
+          <span style="width:10px;height:10px;border-radius:3px;background:${corTalhao(t)}"></span>
+          <span class="tnome">${t}</span>
+          <span class="tprog">${feitos}/${ps.length}</span>
+          <span class="seta">▶</span>
+        </div>
+        <div class="pontos-lista">${ps.map(p=>{
+          const r=registros[p.id];const d=pos?Math.round(hav(pos,p)):null;
+          return `<div class="ponto-item" onclick="App.irMapaPonto('${p.id}')">
+            <span class="pstatus ${r?.feito?'feito':''} ${pontoAtivo===p.id?'ativo':''}"></span>
+            <span class="pid">${p.id}</span>
+            ${r?.feito?`<span class="pdist" style="color:var(--ok)">✓ ${r.camadas.length} camada(s)</span>`:`<span class="pdist">${d!==null?d+' m':''}</span>`}
+          </div>`;}).join('')}</div></div>`;
+    });
+    $('#lista-conteudo').innerHTML=html;
+  }
+  function toggleTalhao(id){document.getElementById('g-'+id).classList.toggle('aberto');}
+  function irMapaPonto(id){irPara('tela-mapa',document.querySelector('[data-tela=tela-mapa]'));setTimeout(()=>selecionarAlvo(id),200);}
+
+  /* ----- PROGRESSO ----- */
+  function montarProgresso(){
+    if(!dados){$('#prog-conteudo').innerHTML=vazio('Sem dados','Carregue os pontos para ver o progresso.');return;}
+    const total=dados.pontos.length;
+    const feitos=dados.pontos.filter(p=>registros[p.id]?.feito).length;
+    const pct=total?Math.round(feitos/total*100):0;
+    const tempoTotal=Object.values(registros).reduce((s,r)=>s+(r.tempo_s||0),0);
+    const distTraj=trajeto.reduce((s,_,i)=>i?s+hav(trajeto[i-1],trajeto[i]):0,0);
+    const tempos=dados.pontos.filter(p=>registros[p.id]?.feito).map(p=>registros[p.id].tempo_s);
+    const medio=tempos.length?tempos.reduce((a,b)=>a+b,0)/tempos.length:0;
+    $('#prog-conteudo').innerHTML=`
+      <div class="resumo-faz">
+        <div class="nome">${dados.fazenda}</div>
+        <div class="meta">Coleta de solo • ${dados.gerado||''}</div>
+        <div class="barra"><i style="width:${pct}%"></i></div>
+        <div class="nums"><span>${feitos} de ${total} pontos</span><span>${pct}%</span></div>
+      </div>
+      <div class="card">
+        <h2>Resumo de campo</h2>
+        <div class="stat-linha"><span>Pontos coletados</span><b>${feitos}/${total}</b></div>
+        <div class="stat-linha"><span>Tempo total em pontos</span><b>${fmtTempo(tempoTotal)}</b></div>
+        <div class="stat-linha"><span>Tempo médio por ponto</span><b>${fmtTempo(medio)}</b></div>
+        <div class="stat-linha"><span>Trajeto percorrido</span><b>${(distTraj/1000).toFixed(2)} km</b></div>
+        <div class="stat-linha"><span>Pontos do trajeto (GPS)</span><b>${trajeto.length}</b></div>
+      </div>
+      <div class="card">
+        <h2>Exportar resultados</h2>
+        <p class="sub">Salva tudo (coletas, profundidades, tempos e trajeto) para enviar quando tiver internet.</p>
+        <button class="btn btn-primario" onclick="App.exportar('csv')">Exportar CSV (coletas)</button>
+        <div style="height:8px"></div>
+        <button class="btn btn-ghost" onclick="App.exportar('geojson')">Exportar GeoJSON (coletas + trajeto)</button>
+        <div style="height:8px"></div>
+        <button class="btn btn-ghost" onclick="App.exportar('json')">Backup completo (.json)</button>
+      </div>`;
+  }
+
+  /* ----- exportação ----- */
+  function exportar(fmt){
+    if(!dados)return;
+    const ts=new Date().toISOString().slice(0,16).replace(/[:T]/g,'-');
+    let blob,nome;
+    if(fmt==='csv'){
+      let linhas=['fazenda;talhao;ponto_id;lat_planejada;lon_planejada;lat_coletada;lon_coletada;profundidades;tempo_s;coletado'];
+      dados.pontos.forEach(p=>{
+        const r=registros[p.id]||{};
+        const profs=(r.camadas||[]).map(c=>c.prof).filter(Boolean).join(' | ');
+        linhas.push([dados.fazenda,p.talhao,p.id,p.lat,p.lon,
+          r.coord_real?.lat||'',r.coord_real?.lon||'',profs,Math.round(r.tempo_s||0),r.feito?'sim':'nao'].join(';'));
+      });
+      blob=new Blob(['\ufeff'+linhas.join('\n')],{type:'text/csv'});nome=`coleta_${dados.fazenda}_${ts}.csv`;
+    }else if(fmt==='geojson'){
+      const fc={type:'FeatureCollection',features:[]};
+      dados.pontos.forEach(p=>{const r=registros[p.id]||{};
+        fc.features.push({type:'Feature',geometry:{type:'Point',coordinates:[p.lon,p.lat]},
+          properties:{id:p.id,talhao:p.talhao,fazenda:dados.fazenda,coletado:!!r.feito,
+            profundidades:(r.camadas||[]).map(c=>c.prof).filter(Boolean),tempo_s:Math.round(r.tempo_s||0),
+            lat_real:r.coord_real?.lat,lon_real:r.coord_real?.lon}});});
+      if(trajeto.length>1)fc.features.push({type:'Feature',geometry:{type:'LineString',coordinates:trajeto.map(t=>[t.lon,t.lat])},properties:{tipo:'trajeto_coletor'}});
+      blob=new Blob([JSON.stringify(fc)],{type:'application/geo+json'});nome=`coleta_${dados.fazenda}_${ts}.geojson`;
+    }else{
+      blob=new Blob([JSON.stringify({dados,registros,trajeto},null,1)],{type:'application/json'});nome=`backup_${dados.fazenda}_${ts}.json`;
+    }
+    const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=nome;a.click();
+    setTimeout(()=>URL.revokeObjectURL(a.href),3000);
+    toast('Arquivo exportado ✓');
+  }
+
+  /* ----- GPS ----- */
+  let gpsOk=false, gpsTentativas=0;
+  function iniciarGPS(){
+    if(!navigator.geolocation){toast('Este aparelho/navegador não tem GPS disponível');return;}
+    // exige HTTPS ou localhost — em http:// o navegador bloqueia o GPS
+    if(location.protocol!=='https:'&&location.hostname!=='localhost'&&location.protocol!=='file:'){
+      toast('Abra o app por HTTPS — o navegador bloqueia GPS em conexões não seguras');
+    }
+    const opcoes={enableHighAccuracy:true,maximumAge:1000,timeout:27000};
+    // 1) fix imediato (mais rápido para a tela reagir)
+    navigator.geolocation.getCurrentPosition(onPos,onErrGPS,opcoes);
+    // 2) acompanhamento contínuo
+    if(watchId!=null)navigator.geolocation.clearWatch(watchId);
+    watchId=navigator.geolocation.watchPosition(onPos,onErrGPS,opcoes);
+  }
+  function onPos(p){
+    gpsOk=true;gpsTentativas=0;
+    pos={lat:p.coords.latitude,lon:p.coords.longitude,acc:p.coords.accuracy,
+         heading:(p.coords.heading!=null&&!isNaN(p.coords.heading))?p.coords.heading:null};
+    atualizarEu();
+    const ult=trajeto[trajeto.length-1];
+    if(!ult||hav(ult,pos)>5){trajeto.push({lat:pos.lat,lon:pos.lon,t:Date.now()});if(linhaTrajeto)linhaTrajeto.addLatLng([pos.lat,pos.lon]);if(trajeto.length%10===0)salvar();}
+    if(pontoAtivo){const p2=dados.pontos.find(x=>x.id===pontoAtivo);if(p2)desenharPainel(p2,registros[pontoAtivo]);}
+    else if(pontoAlvo){const p3=dados.pontos.find(x=>x.id===pontoAlvo);if(p3)desenharPainelNav(p3);}
+  }
+  function onErrGPS(e){
+    const motivo={1:'Permissão de localização negada para este site/app',
+                  2:'Sinal de GPS indisponível no momento',
+                  3:'GPS demorou a responder — tentando de novo'}[e.code]||'Erro de GPS';
+    toast(motivo);
+    // timeout/indisponível: tenta religar o watch algumas vezes
+    if((e.code===3||e.code===2)&&gpsTentativas<5){
+      gpsTentativas++;
+      if(watchId!=null){navigator.geolocation.clearWatch(watchId);watchId=null;}
+      setTimeout(iniciarGPS,1500);
+    }
+  }
+  function atualizarEu(){
+    if(!map||!pos)return;
+    if(!marcadorEu){
+      marcadorEu=L.circleMarker([pos.lat,pos.lon],{radius:9,fillColor:'#1e6fff',color:'#fff',weight:3,fillOpacity:1,className:'eu-pulse'}).addTo(map);
+      cercaPrecisao=L.circle([pos.lat,pos.lon],{radius:pos.acc||0,color:'#1e6fff',weight:1,opacity:.4,fillColor:'#1e6fff',fillOpacity:.08}).addTo(map);
+    }else{marcadorEu.setLatLng([pos.lat,pos.lon]);if(cercaPrecisao){cercaPrecisao.setLatLng([pos.lat,pos.lon]);cercaPrecisao.setRadius(pos.acc||0);}}
+    atualizarGuia();
+    chegouNoPonto();
+  }
+  // linha-guia do "você" até o ponto selecionado
+  function atualizarGuia(){
+    if(!map)return;
+    const alvo=pontoAlvo&&dados?dados.pontos.find(p=>p.id===pontoAlvo):null;
+    if(alvo&&pos){
+      const pts=[[pos.lat,pos.lon],[alvo.lat,alvo.lon]];
+      if(!linhaGuia)linhaGuia=L.polyline(pts,{color:'#1e6fff',weight:3,opacity:.85,dashArray:'6 6'}).addTo(map);
+      else linhaGuia.setLatLngs(pts);
+    }else if(linhaGuia){linhaGuia.remove();linhaGuia=null;}
+  }
+  // abre/permite coleta automaticamente ao entrar no raio
+  function chegouNoPonto(){
+    if(!pontoAlvo||!pos||!dados)return;
+    const alvo=dados.pontos.find(p=>p.id===pontoAlvo);
+    if(!alvo)return;
+    const dist=hav(pos,alvo);
+    if(dist<=RAIO_COLETA){
+      if(pontoAtivo!==pontoAlvo){abrirPonto(pontoAlvo);toast('Você chegou ao ponto '+pontoAlvo+' ✓');}
+    }
+  }
+  function centralizar(){
+    iniciarBussola();
+    if(pos&&map){map.setView([pos.lat,pos.lon],17);}
+    else{toast(gpsOk?'Aguardando posição…':'Tentando acessar o GPS…');iniciarGPS();}
+  }
+
+  /* ----- BÚSSOLA (orientação do aparelho) ----- */
+  let rumoAparelho=null;   // graus, 0 = telefone apontado para o Norte
+  function iniciarBussola(){
+    function lidar(ev){
+      let h=null;
+      if(typeof ev.webkitCompassHeading==='number'){h=ev.webkitCompassHeading;}      // iOS: já é em relação ao Norte
+      else if(ev.absolute===true&&typeof ev.alpha==='number'){h=360-ev.alpha;}        // Android absoluto
+      else if(typeof ev.alpha==='number'){h=360-ev.alpha;}
+      if(h!=null&&!isNaN(h)){rumoAparelho=(h+360)%360;atualizarSeta();}
+    }
+    // iOS 13+ exige pedir permissão a partir de um gesto do usuário
+    if(typeof DeviceOrientationEvent!=='undefined'&&typeof DeviceOrientationEvent.requestPermission==='function'){
+      DeviceOrientationEvent.requestPermission().then(p=>{
+        if(p==='granted'){window.addEventListener('deviceorientation',lidar,true);}
+        else{toast('Permita a bússola para a seta apontar certo');}
+      }).catch(()=>{});
+    }else{
+      window.addEventListener('deviceorientationabsolute',lidar,true);
+      window.addEventListener('deviceorientation',lidar,true);
+    }
+  }
+  // gira a seta do painel para apontar fisicamente ao ponto
+  function atualizarSeta(){
+    const el=document.querySelector('#painel-ponto .seta-bussola');
+    if(!el)return;
+    const idAtual=pontoAtivo||pontoAlvo;
+    if(!idAtual||!pos){return;}
+    const alvo=dados.pontos.find(x=>x.id===idAtual);if(!alvo)return;
+    const rumoPonto=rumo(pos,alvo);               // direção absoluta até o ponto (0=N)
+    // se temos bússola: seta relativa ao corpo. Senão: usa rumo absoluto (mapa fixo, Norte p/ cima)
+    const ang=(rumoAparelho!=null)?((rumoPonto-rumoAparelho+360)%360):rumoPonto;
+    el.style.transform='rotate('+ang+'deg)';
+    el.textContent='↑';
+  }
+
+  /* ----- navegação telas ----- */
+  function irPara(tela,btn){
+    document.querySelectorAll('.tela').forEach(s=>s.classList.remove('ativa'));
+    document.getElementById(tela).classList.add('ativa');
+    document.querySelectorAll('nav.barra-nav button').forEach(b=>b.classList.remove('ativo'));
+    if(btn)btn.classList.add('ativo');
+    if(tela==='tela-mapa'&&map)setTimeout(()=>map.invalidateSize(),100);
+    if(tela==='tela-lista')montarLista();
+    if(tela==='tela-prog')montarProgresso();
+  }
+  const vazio=(t,s)=>`<div class="vazio"><div class="em">📭</div><b>${t}</b><br><span style="font-size:.82rem">${s}</span></div>`;
+  const cssId=s=>s.replace(/[^a-zA-Z0-9]/g,'_');
+
+  /* ----- rede ----- */
+  function atualizarRede(){const n=$('#net');if(navigator.onLine){n.textContent='online';n.className='net on';}else{n.textContent='offline';n.className='net off';}}
+
+  /* ----- init ----- */
+  async function init(){
+    await DB.abrir();await carregar();
+    atualizarRede();
+    // diagnóstico de GPS: contexto inseguro bloqueia a localização
+    const seguro=(location.protocol==='https:'||location.hostname==='localhost'||location.protocol==='file:');
+    const av=$('#aviso-gps');
+    if(av){
+      if(location.protocol==='file:'){
+        av.style.display='block';
+        av.innerHTML='⚠️ <b>GPS pode não funcionar abrindo o arquivo direto.</b> Para o GPS funcionar de forma confiável, abra o app por um endereço <b>https://</b> (ex.: hospede o arquivo no GitHub Pages, Netlify, ou Google Sites) e use <b>Adicionar à tela inicial</b>.';
+      }else if(!seguro){
+        av.style.display='block';
+        av.innerHTML='⚠️ <b>Esta página está em http:// — o navegador bloqueia o GPS.</b> Abra por <b>https://</b> para a localização funcionar.';
+      }
+    }
+    window.addEventListener('online',atualizarRede);
+    window.addEventListener('offline',atualizarRede);
+    $('#btn-centralizar').addEventListener('click',centralizar);
+    if(dados){montarTudo();irPara('tela-mapa',document.querySelector('[data-tela=tela-mapa]'));}
+    else irPara('tela-importar',document.querySelector('[data-tela=tela-importar]'));
+    iniciarGPS();
+  }
+  document.addEventListener('DOMContentLoaded',init);
+
+  return {irPara,importarCodigo,importarArquivo,limparTudo,toggleTalhao,irMapaPonto,
+    abrirPonto,fecharPonto,addCamada,rmCamada,editCamada,preset,concluirPonto,exportar};
+})();
+</script>
+</body>
+</html>
